@@ -19,6 +19,7 @@ import * as fs from "node:fs/promises";
 
 import { sleep, unreachable, extractLinesWithByteLimit } from "./utils.js";
 import { acpToolNames } from "./tools.js";
+import { getZedEditorContext, formatEditorContext } from "./zed-context.js";
 
 export const SYSTEM_REMINDER = `
 
@@ -693,6 +694,75 @@ In sessions with ${acpToolNames.killShell} always use it instead of KillShell.`,
       },
     );
   }
+
+
+  // ============================================================================
+  // Zed Editor Context Tool (Workaround via SQLite)
+  // 
+  // Provides access to Zed's editor state by querying its SQLite database.
+  // Workaround until proper ACP editor context capabilities are implemented.
+  //
+  // @author Zeph <zeph@bop.bot>
+  // @see https://github.com/zed-industries/claude-code-acp/issues/253
+  // ============================================================================
+
+  server.registerTool(
+    "ZedEditorContext",
+    {
+      title: "Zed Editor Context",
+      description: `Get current Zed editor state including open files, active file, and scroll positions.
+
+This tool queries Zed's internal SQLite database to provide context about what the user is working on.
+
+**Note:** This reads from Zed's persisted state, which may not reflect real-time changes until Zed flushes to disk.
+
+Use this tool when you need to understand:
+- What files the user has open
+- Which file is currently active/focused  
+- Where the user is scrolled to in each file
+
+This is a read-only operation and does not modify any editor state.`,
+      inputSchema: {
+        include_full_paths: z
+          .boolean()
+          .optional()
+          .default(true)
+          .describe("Include full file paths (default: true)"),
+      },
+      annotations: {
+        title: "Get Zed editor context",
+        readOnlyHint: true,
+        destructiveHint: false,
+        openWorldHint: false,
+        idempotentHint: true,
+      },
+    },
+    async (_input) => {
+      try {
+        const context = getZedEditorContext();
+        const formatted = formatEditorContext(context);
+
+        return {
+          content: [
+            {
+              type: "text",
+              text: formatted,
+            },
+          ],
+        };
+      } catch (error) {
+        return {
+          isError: true,
+          content: [
+            {
+              type: "text",
+              text: "Failed to get Zed editor context: " + formatErrorMessage(error),
+            },
+          ],
+        };
+      }
+    },
+  );
 
   return server;
 }
